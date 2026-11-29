@@ -1,16 +1,37 @@
--- RESPALDO LÓGICO INTEGRAL EJECUTABLE - ORACLE DATABASE XE 21c (FARMABARRIO)
+-- Respaldo Lógico SQL Oracle XE 21c - Proyecto FarmaBarrio
+-- PDB: XEPDB1 | Esquema: FARMABARRIO_OWNER | Complemento de farmabarrio_oracle_full.dmp
 
--- Creacion de Tablespace y Usuario Administrador en Oracle XE 21c
+-- Fuente: Tablespace y Esquema Propietario (3. Scripts\3.2 Oracle\1. Base_datos.sql)
+-- Creación de Tablespace y Esquema Propietario en Oracle XE 21c
 -- Servicio: XEPDB1 | Esquema: FARMABARRIO_OWNER
 
 ALTER SESSION SET CONTAINER = XEPDB1;
 
-CREATE TABLESPACE ts_farmabarrio
-    DATAFILE 'ts_farmabarrio.dbf' SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE 2G
-    EXTENT MANAGEMENT LOCAL AUTOALLOCATE
-    SEGMENT SPACE MANAGEMENT AUTO;
+DECLARE
+    v_cnt NUMBER;
+    v_dir VARCHAR2(500);
+BEGIN
+    SELECT COUNT(*) INTO v_cnt FROM dba_tablespaces WHERE tablespace_name = 'TS_FARMABARRIO';
+    IF v_cnt = 0 THEN
+        SELECT SUBSTR(file_name, 1, INSTR(file_name, '\', -1)) INTO v_dir
+        FROM dba_data_files WHERE tablespace_name = 'SYSTEM' AND ROWNUM = 1;
+        IF v_dir IS NULL THEN
+            v_dir := '';
+        END IF;
+        EXECUTE IMMEDIATE 'CREATE TABLESPACE ts_farmabarrio DATAFILE ''' || v_dir || 'ts_farmabarrio.dbf'' SIZE 100M AUTOEXTEND ON NEXT 50M MAXSIZE 2G EXTENT MANAGEMENT LOCAL AUTOALLOCATE SEGMENT SPACE MANAGEMENT AUTO';
+    END IF;
+END;
+/
 
-DROP USER farmabarrio_owner CASCADE;
+DECLARE
+    v_cnt NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_cnt FROM dba_users WHERE username = 'FARMABARRIO_OWNER';
+    IF v_cnt > 0 THEN
+        EXECUTE IMMEDIATE 'DROP USER farmabarrio_owner CASCADE';
+    END IF;
+END;
+/
 
 CREATE USER farmabarrio_owner IDENTIFIED BY "FarmaBarrio2026#"
     DEFAULT TABLESPACE ts_farmabarrio
@@ -18,8 +39,9 @@ CREATE USER farmabarrio_owner IDENTIFIED BY "FarmaBarrio2026#"
     QUOTA UNLIMITED ON ts_farmabarrio;
 
 GRANT CONNECT, RESOURCE TO farmabarrio_owner;
-GRANT CREATE VIEW, CREATE PROCEDURE, CREATE SEQUENCE, CREATE SYNONYM TO farmabarrio_owner;
+GRANT CREATE VIEW, CREATE PROCEDURE, CREATE SEQUENCE, CREATE SYNONYM, CREATE TABLE TO farmabarrio_owner;
 
+-- Fuente: Tablas B2B y Contables (11 tablas) (3. Scripts\3.2 Oracle\2. Tablas.sql)
 -- Tablas del modelo financiero y compras B2B en Oracle XE (10 tablas + puente)
 -- Limpieza de tablas previas en orden de dependencias
 BEGIN
@@ -165,6 +187,7 @@ CREATE TABLE detalle_asiento (
     total_haber NUMBER(10,2) DEFAULT 0.00 NOT NULL
 );
 
+-- Fuente: Índices B-Tree B2B (3. Scripts\3.2 Oracle\3. Indices.sql)
 -- Indices de optimizacion B-tree en Oracle XE 21c
 -- Indices de optimizacion de consultas
 -- NOTA TÉCNICA: En Oracle, definir una restricción UNIQUE en la columna 'ruc' de 'proveedor'
@@ -196,6 +219,7 @@ WHERE c.proveedor_id = 1 AND c.estado = 'PAGADA';
 
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY());
 
+-- Fuente: Procedimientos y Funciones PL/SQL (3. Scripts\3.2 Oracle\4. Procedure_Functions.sql)
 -- Procedimientos, funciones y paquetes PL/SQL en Oracle (1 por integrante)
 -- Funciones y procedimientos almacenados
 
@@ -355,6 +379,80 @@ EXCEPTION
 END fn_saldo_pendiente_proveedor;
 /
 
+-- Fuente: Seguridad RBAC y Perfiles (3. Scripts\3.2 Oracle\5. Usuario.sql)
+-- Administración de seguridad, roles y usuarios en Oracle Database XE 21c (XEPDB1)
+-- Autor: Nicole Andrea Garcia Espejo (Oracle XE / PL-SQL y Seguridad RBAC)
+-- Ejecutar conectado como SYS o SYSTEM en contenedor XEPDB1
+
+ALTER SESSION SET CONTAINER = XEPDB1;
+
+-- 1. Limpieza idempotente de roles y usuarios previos si existiesen
+BEGIN
+    FOR u IN (SELECT username FROM dba_users WHERE username IN ('FARMA_DBA', 'FARMA_APP', 'FARMA_READONLY')) LOOP
+        EXECUTE IMMEDIATE 'DROP USER ' || u.username || ' CASCADE';
+    END LOOP;
+    FOR r IN (SELECT role FROM dba_roles WHERE role IN ('ROL_FARMA_ADMIN', 'ROL_FARMA_OPERADOR', 'ROL_FARMA_CONSULTA')) LOOP
+        EXECUTE IMMEDIATE 'DROP ROLE ' || r.role;
+    END LOOP;
+END;
+/
+
+-- 2. Creación de Roles Institucionales (RBAC)
+CREATE ROLE rol_farma_admin;
+CREATE ROLE rol_farma_operador;
+CREATE ROLE rol_farma_consulta;
+
+GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE PROCEDURE, CREATE SEQUENCE, CREATE TRIGGER TO rol_farma_admin;
+GRANT CREATE SESSION TO rol_farma_operador;
+GRANT CREATE SESSION TO rol_farma_consulta;
+
+-- 3. Creación de Usuarios con Mínimo Privilegio (PoLP) y Cuotas
+CREATE USER farma_dba IDENTIFIED BY "FarmaDba2026!"
+    DEFAULT TABLESPACE ts_farmabarrio TEMPORARY TABLESPACE TEMP QUOTA UNLIMITED ON ts_farmabarrio;
+GRANT rol_farma_admin, DBA TO farma_dba;
+
+CREATE USER farma_app IDENTIFIED BY "FarmaApp2026!"
+    DEFAULT TABLESPACE ts_farmabarrio TEMPORARY TABLESPACE TEMP QUOTA 500M ON ts_farmabarrio;
+GRANT rol_farma_operador TO farma_app;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.compra TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.detalle_compra TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.pagos_proveedor TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.documentos_tributarios TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.asiento_contable TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.detalle_asiento TO farma_app;
+GRANT SELECT ON farmabarrio_owner.proveedor TO farma_app;
+GRANT SELECT ON farmabarrio_owner.medicamento_ref TO farma_app;
+GRANT SELECT ON farmabarrio_owner.impuestos TO farma_app;
+GRANT SELECT ON farmabarrio_owner.centro_costo TO farma_app;
+GRANT SELECT ON farmabarrio_owner.cuenta TO farma_app;
+GRANT SELECT ON farmabarrio_owner.compra_particionada TO farma_app;
+
+CREATE USER farma_readonly IDENTIFIED BY "FarmaReadOnly2026!"
+    DEFAULT TABLESPACE ts_farmabarrio TEMPORARY TABLESPACE TEMP QUOTA 0 ON ts_farmabarrio;
+GRANT rol_farma_consulta TO farma_readonly;
+
+GRANT SELECT ON farmabarrio_owner.compra TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.detalle_compra TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.proveedor TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.pagos_proveedor TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.asiento_contable TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.detalle_asiento TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.documentos_tributarios TO farma_readonly;
+GRANT SELECT ON farmabarrio_owner.compra_particionada TO farma_readonly;
+
+-- 4. Consulta de verificación de usuarios en catálogo DBA_USERS
+SELECT username, account_status, default_tablespace
+FROM dba_users
+WHERE username IN ('FARMABARRIO_OWNER', 'FARMA_DBA', 'FARMA_APP', 'FARMA_READONLY')
+ORDER BY username;
+
+-- 5. Prueba de acceso restringido como farma_readonly (debe fallar con ORA-01031)
+-- CONNECT farma_readonly/"FarmaReadOnly2026!"@localhost:1521/XEPDB1
+-- SELECT COUNT(*) AS total_asientos FROM farmabarrio_owner.asiento_contable;
+-- DELETE FROM farmabarrio_owner.asiento_contable WHERE ROWNUM = 1;
+
+-- Fuente: Poblado de Datos (3,280 filas base) (3. Scripts\3.2 Oracle\6. Data.sql)
 -- Poblado masivo de compras B2B y finanzas en Oracle XE
 -- Carga masiva de datos iniciales
 
@@ -510,6 +608,7 @@ SELECT a.asiento_id, 3, 1, 0.00, a.total_haber FROM asiento_contable a;
 
 COMMIT;
 
+-- Fuente: Fragmentación Horizontal RANGE (compra_particionada) (3. Scripts\3.2 Oracle\Fragmentacion\01_Fragmentacion_Compra_Oracle.sql)
 -- FARMABARRIO - AVANCE 2 / ORACLE XE 21c / FRAGMENTACION POR RANGE
 -- Archivo 01 - CREACION DE COMPRA_PARTICIONADA
 -- Conexion requerida: FARMABARRIO_OWNER, servicio XEPDB1
@@ -549,88 +648,3 @@ SELECT partition_name, partition_position
 FROM user_tab_partitions
 WHERE table_name = 'COMPRA_PARTICIONADA'
 ORDER BY partition_position;
-
--- ADMINISTRACIÓN DE SEGURIDAD, ROLES Y USUARIOS - ORACLE DATABASE XE 21c
--- PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
--- INTEGRANTE RESPONSABLE: Nicole Andrea Garcia Espejo (Oracle XE / PL-SQL & RBAC)
--- NOTA: Estos comandos DDL administrativos se ejecutan conectados como SYSTEM o SYS
-
--- 1. Creación de Roles de Seguridad Institucional (RBAC)
-CREATE ROLE rol_farma_admin;
-CREATE ROLE rol_farma_operador;
-CREATE ROLE rol_farma_consulta;
-
--- Privilegios de Sistema para Roles
-GRANT CREATE SESSION, CREATE TABLE, CREATE VIEW, CREATE PROCEDURE, CREATE SEQUENCE, CREATE TRIGGER TO rol_farma_admin;
-GRANT CREATE SESSION TO rol_farma_operador;
-GRANT CREATE SESSION TO rol_farma_consulta;
-
--- 2. Creación de Usuarios con Cuotas Asignadas en Tablespace
--- A) Usuario DBA / Administrador Técnico
-CREATE USER farma_dba IDENTIFIED BY "FarmaDba2026!"
-DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP 
-QUOTA UNLIMITED ON USERS;
-GRANT rol_farma_admin TO farma_dba;
-GRANT DBA TO farma_dba;
-
--- B) Usuario Operativo de Aplicación (Backend Microservicios Compras B2B)
-CREATE USER farma_app IDENTIFIED BY "FarmaApp2026!"
-DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP 
-QUOTA 500M ON USERS;
-GRANT rol_farma_operador TO farma_app;
-
--- Privilegios DML granulares para farma_app
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.compra TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.detalle_compra TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.pagos_proveedor TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.documentos_tributarios TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.asiento_contable TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON farmabarrio_owner.detalle_asiento TO farma_app;
-GRANT SELECT ON farmabarrio_owner.proveedor TO farma_app;
-GRANT SELECT ON farmabarrio_owner.medicamento_ref TO farma_app;
-GRANT SELECT ON farmabarrio_owner.impuestos TO farma_app;
-GRANT SELECT ON farmabarrio_owner.centro_costo TO farma_app;
-GRANT SELECT ON farmabarrio_owner.cuenta TO farma_app;
-
--- C) Usuario de Consulta y Auditoría Fiscal (Solo Lectura SELECT)
-CREATE USER farma_readonly IDENTIFIED BY "FarmaReadOnly2026!"
-DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP
-QUOTA 0 ON USERS;
-GRANT rol_farma_consulta TO farma_readonly;
-
--- Privilegios SELECT estrictos para farma_readonly
-GRANT SELECT ON farmabarrio_owner.compra TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.detalle_compra TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.proveedor TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.pagos_proveedor TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.asiento_contable TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.detalle_asiento TO farma_readonly;
-GRANT SELECT ON farmabarrio_owner.documentos_tributarios TO farma_readonly;
-
--- 3. VERIFICACIÓN DE SEGURIDAD Y PRUEBA DE ACCESO RESTRINGIDO
--- Demostración de Mínimo Privilegio:
--- Al conectar como farma_readonly e intentar ejecutar un comando DML (DELETE/INSERT)
--- sobre una tabla protegida, Oracle rechaza la operación con ORA-01031.
-
--- A) Consulta de lectura permitida (SELECT):
--- CONNECT farma_readonly/"FarmaReadOnly2026!";
--- SELECT COUNT(*) AS total_asientos FROM farmabarrio_owner.asiento_contable;
-
--- B) Bloque anónimo de prueba que captura ORA-01031 (Insufficient Privileges):
-DECLARE
-    v_error_code NUMBER;
-    v_error_msg  VARCHAR2(500);
-BEGIN
-    -- Se intenta ejecutar una sentencia de modificación no autorizada como farma_readonly
-    EXECUTE IMMEDIATE 'DELETE FROM farmabarrio_owner.asiento_contable WHERE ROWNUM = 1';
-EXCEPTION
-    WHEN OTHERS THEN
-        v_error_code := SQLCODE;
-        v_error_msg  := SQLERRM;
-        IF v_error_code = -1031 THEN
-            DBMS_OUTPUT.PUT_LINE('>>> SEGURIDAD VERIFICADA EN ORACLE XE: Acceso denegado con éxito (ORA-01031: insufficient privileges) para el usuario farma_readonly.');
-        ELSE
-            DBMS_OUTPUT.PUT_LINE('Código de excepción capturado: ' || v_error_code || ' - ' || v_error_msg);
-        END IF;
-END;
-/

@@ -17,8 +17,6 @@ db.logs_marketplace.drop();
 db.setProfilingLevel(1, { slowms: 50 });
 
 // 4. Verificación de Estado de la Base de Datos
-print("==================================================================");
 print("Base de datos farmabarrio_mongo inicializada con éxito.");
 print("Servidor MongoDB: " + db.version());
 print("Perfil de auditoría slowms establecido en 50 ms.");
-print("==================================================================");

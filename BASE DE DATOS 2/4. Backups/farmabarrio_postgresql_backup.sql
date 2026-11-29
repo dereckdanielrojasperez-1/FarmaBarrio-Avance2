@@ -1,6 +1,7 @@
--- RESPALDO LÓGICO INTEGRAL EJECUTABLE - POSTGRESQL 18 (FARMABARRIO)
--- Orden lógico garantizado: BD -> Tablas -> Índices -> PL/pgSQL -> Data -> Fragmentación -> Roles
+-- Respaldo Lógico Integral PostgreSQL 18 - Proyecto FarmaBarrio
+-- Base de datos: farmabarrio_db | Esquemas: public y fb_frag
 
+-- Fuente: Creación de Base de Datos (3. Scripts\3.1 Postgresql\1. Base_datos.sql)
 -- Creacion de la base de datos principal FarmaBarrio en PostgreSQL 18
 -- Motor: PostgreSQL 18 | Esquema: public
 
@@ -18,6 +19,7 @@ CREATE DATABASE farmabarrio_db
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
+-- Fuente: Esquema y Tablas (11 tablas base) (3. Scripts\3.1 Postgresql\2. Tablas.sql)
 -- Tablas del modelo relacional FarmaBarrio (11 tablas en esquema public)
 -- Limpieza de tablas previas en orden de dependencias
 DROP TABLE IF EXISTS detalle_venta CASCADE;
@@ -195,6 +197,7 @@ CREATE TABLE detalle_venta (
     subtotal DECIMAL(10,2) NOT NULL
 );
 
+-- Fuente: Índices de Optimización (3. Scripts\3.1 Postgresql\3. Indices.sql)
 -- Indices de optimizacion y planes de ejecucion en PostgreSQL
 -- Indices de optimizacion de consultas
 
@@ -223,6 +226,7 @@ EXPLAIN ANALYZE
 SELECT * FROM inventario
 WHERE medicamento_id = 1 AND farmacia_id = 1;
 
+-- Fuente: Procedimientos, Funciones, Trigger y SAVEPOINT (3. Scripts\3.1 Postgresql\4. Procedure_Functions.sql)
 -- PROCEDIMIENTOS, FUNCIONES Y DISPARADORES (TRIGGERS) - POSTGRESQL 18
 -- PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
 -- CUMPLIMIENTO SÍLABO UTP: UNIDAD 2 (PL/pgSQL, Triggers y Manejo Transaccional)
@@ -507,6 +511,76 @@ BEGIN
 END;
 $$;
 
+-- Fuente: Seguridad y Roles RBAC (3. Scripts\3.1 Postgresql\5. Usuario.sql)
+-- ADMINISTRACIÓN DE SEGURIDAD, ROLES Y USUARIOS - POSTGRESQL 18
+-- PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
+-- INTEGRANTE RESPONSABLE: Leonardo Josué Wong Villanueva / Maykel Quiñones
+
+-- 1. Creación de Roles de Seguridad (Principio de Mínimo Privilegio - PoLP)
+DO $$
+BEGIN
+    -- Rol Administrador DBA de FarmaBarrio
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_dba') THEN
+        CREATE ROLE farma_dba WITH SUPERUSER LOGIN PASSWORD 'FarmaDba2026!';
+        COMMENT ON ROLE farma_dba IS 'Administrador total de infraestructura y objetos FarmaBarrio';
+    END IF;
+
+    -- Rol Aplicativo Backend / Microservicios
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_app') THEN
+        CREATE ROLE farma_app WITH LOGIN PASSWORD 'FarmaApp2026!';
+        COMMENT ON ROLE farma_app IS 'Usuario de aplicación con permisos DML de operación diaria';
+    END IF;
+
+    -- Rol de Consulta Exclusiva (Auditores, Analistas BI y Reportes)
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_readonly') THEN
+        CREATE ROLE farma_readonly WITH LOGIN PASSWORD 'FarmaReadOnly2026!';
+        COMMENT ON ROLE farma_readonly IS 'Usuario de solo lectura para auditoría y visualización de reportes';
+    END IF;
+END
+$$;
+
+-- 2. Concesión de Conexión y Uso de Esquemas
+GRANT CONNECT ON DATABASE postgres TO farma_app, farma_readonly;
+GRANT USAGE ON SCHEMA public TO farma_app, farma_readonly;
+GRANT USAGE ON SCHEMA fb_frag TO farma_app, farma_readonly;
+
+-- 3. Privilegios Granulares para farma_app (Operativo DML)
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO farma_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA fb_frag TO farma_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO farma_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA fb_frag TO farma_app;
+
+-- 4. Privilegios Granulares para farma_readonly (Solo Lectura SELECT)
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO farma_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA fb_frag TO farma_readonly;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM farma_readonly;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA fb_frag FROM farma_readonly;
+
+-- 5. VERIFICACIÓN DE SEGURIDAD Y PRUEBA DE ACCESO RESTRINGIDO
+-- Demostración formal del Principio de Mínimo Privilegio:
+-- El rol farma_readonly tiene permiso para leer, pero si intenta modificar
+-- o insertar datos, el motor de PostgreSQL aborta la operación con permission denied.
+
+-- A) Verificación de Lectura Permitida:
+SET ROLE farma_readonly;
+SELECT COUNT(*) AS total_medicamentos_leidos FROM public.medicamento;
+
+-- B) Intento No Autorizado de Inserción (Provocación Controlada de Error):
+-- La siguiente instrucción arroja de forma nativa:
+-- ERROR: permission denied for table venta
+-- Se ejecuta dentro de un bloque seguro para registrar la evidencia técnica de bloqueo:
+DO $$
+BEGIN
+    INSERT INTO public.venta (codigo_venta, cliente_id, farmacia_id, total, estado)
+    VALUES ('FAIL-SEC-001', 1, 1, 150.00, 'PENDIENTE');
+EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE '>>> PRUEBA DE SEGURIDAD EXITOSA: Intento de INSERT bloqueado por PostgreSQL (permission denied para rol farma_readonly).';
+END $$;
+
+-- C) Restauración de Rol Administrativo:
+RESET ROLE;
+
+-- Fuente: Poblado de Datos (21,398 filas) (3. Scripts\3.1 Postgresql\6. Data.sql)
 -- Poblado masivo de datos en PostgreSQL (> 20,000 registros)
 -- Carga masiva de datos iniciales
 
@@ -706,6 +780,7 @@ FROM (
 ) dt
 WHERE v.venta_id = dt.venta_id;
 
+-- Fuente: Fragmentación Horizontal LIST (fb_frag) (3. Scripts\3.1 Postgresql\Fragmentacion\01_Fragmentacion_Venta_PostgreSQL.sql)
 -- FARMABARRIO / GRUPO 2 / AVANCE 2 / FRAGMENTACIÓN POSTGRESQL
 -- Archivo: 01_Fragmentacion_Venta_PostgreSQL.sql
 -- Tipo: HORIZONTAL / LIST (farmacia_id)
@@ -793,70 +868,27 @@ FROM fb_frag.venta_particionada
 GROUP BY tableoid
 ORDER BY 1;
 
--- ADMINISTRACIÓN DE SEGURIDAD, ROLES Y USUARIOS - POSTGRESQL 18
--- PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
--- INTEGRANTE RESPONSABLE: Leonardo Josué Wong Villanueva / Maykel Quiñones
+-- Fuente: Replicación Lógica Publisher (3. Scripts\3.1 Postgresql\Replicacion\01_Replicacion_Logica_Publisher.sql)
+-- Replicación Lógica Asíncrona (Nodo Publicador) - PostgreSQL 18
+-- Requiere wal_level = logical en postgresql.conf
+-- Autor: Leonardo Josué Wong Villanueva (PostgreSQL / Fragmentación y Replicación)
 
--- 1. Creación de Roles de Seguridad (Principio de Mínimo Privilegio - PoLP)
-DO $$
-BEGIN
-    -- Rol Administrador DBA de FarmaBarrio
-    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_dba') THEN
-        CREATE ROLE farma_dba WITH SUPERUSER LOGIN PASSWORD 'FarmaDba2026!';
-        COMMENT ON ROLE farma_dba IS 'Administrador total de infraestructura y objetos FarmaBarrio';
-    END IF;
+-- Verificar configuración de WAL lógico
+SHOW wal_level;
 
-    -- Rol Aplicativo Backend / Microservicios
-    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_app') THEN
-        CREATE ROLE farma_app WITH LOGIN PASSWORD 'FarmaApp2026!';
-        COMMENT ON ROLE farma_app IS 'Usuario de aplicación con permisos DML de operación diaria';
-    END IF;
+-- Crear publicación para replicación de tablas transaccionales críticas
+DROP PUBLICATION IF EXISTS pub_farmabarrio_retail;
+CREATE PUBLICATION pub_farmabarrio_retail FOR TABLE
+    public.categoria,
+    public.marca,
+    public.laboratorio,
+    public.medicamento,
+    public.farmacia,
+    public.inventario,
+    public.cliente,
+    public.venta,
+    public.detalle_venta;
 
-    -- Rol de Consulta Exclusiva (Auditores, Analistas BI y Reportes)
-    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'farma_readonly') THEN
-        CREATE ROLE farma_readonly WITH LOGIN PASSWORD 'FarmaReadOnly2026!';
-        COMMENT ON ROLE farma_readonly IS 'Usuario de solo lectura para auditoría y visualización de reportes';
-    END IF;
-END
-$$;
-
--- 2. Concesión de Conexión y Uso de Esquemas
-GRANT CONNECT ON DATABASE postgres TO farma_app, farma_readonly;
-GRANT USAGE ON SCHEMA public TO farma_app, farma_readonly;
-GRANT USAGE ON SCHEMA fb_frag TO farma_app, farma_readonly;
-
--- 3. Privilegios Granulares para farma_app (Operativo DML)
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO farma_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA fb_frag TO farma_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO farma_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA fb_frag TO farma_app;
-
--- 4. Privilegios Granulares para farma_readonly (Solo Lectura SELECT)
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO farma_readonly;
-GRANT SELECT ON ALL TABLES IN SCHEMA fb_frag TO farma_readonly;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public FROM farma_readonly;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA fb_frag FROM farma_readonly;
-
--- 5. VERIFICACIÓN DE SEGURIDAD Y PRUEBA DE ACCESO RESTRINGIDO
--- Demostración formal del Principio de Mínimo Privilegio:
--- El rol farma_readonly tiene permiso para leer, pero si intenta modificar
--- o insertar datos, el motor de PostgreSQL aborta la operación con permission denied.
-
--- A) Verificación de Lectura Permitida:
-SET ROLE farma_readonly;
-SELECT COUNT(*) AS total_medicamentos_leidos FROM public.medicamento;
-
--- B) Intento No Autorizado de Inserción (Provocación Controlada de Error):
--- La siguiente instrucción arroja de forma nativa:
--- ERROR: permission denied for table venta
--- Se ejecuta dentro de un bloque seguro para registrar la evidencia técnica de bloqueo:
-DO $$
-BEGIN
-    INSERT INTO public.venta (codigo_venta, cliente_id, farmacia_id, total, estado)
-    VALUES ('FAIL-SEC-001', 1, 1, 150.00, 'PENDIENTE');
-EXCEPTION WHEN insufficient_privilege THEN
-    RAISE NOTICE '>>> PRUEBA DE SEGURIDAD EXITOSA: Intento de INSERT bloqueado por PostgreSQL (permission denied para rol farma_readonly).';
-END $$;
-
--- C) Restauración de Rol Administrativo:
-RESET ROLE;
+-- Confirmar publicación y tablas incluidas
+SELECT pubname, puballtables, pubinsert, pubupdate, pubdelete FROM pg_publication;
+SELECT pubname, schemaname, tablename FROM pg_publication_tables WHERE pubname = 'pub_farmabarrio_retail';

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Estrategia de Respaldo HDFS Snapshot y Recuperación ante Desastres (Disaster Recovery)
 
-echo "=== CREANDO HDFS SNAPSHOT EN DATALAKE FARMABARRIO ==="
+echo "Creando HDFS snapshot en Data Lake FarmaBarrio..."
 hdfs dfsadmin -allowSnapshot /farmabarrio/datalake
 hdfs dfs -createSnapshot /farmabarrio/datalake snapshot_farmabarrio_$(date +%Y%m%d)
 

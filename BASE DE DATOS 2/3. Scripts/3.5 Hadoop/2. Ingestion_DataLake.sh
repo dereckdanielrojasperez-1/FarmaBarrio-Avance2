@@ -2,7 +2,7 @@
 # Pipeline de Ingestión Masiva Multi-Motor hacia Apache Hadoop HDFS
 # FarmaBarrio Big Data Architecture
 
-echo "=== INICIANDO PIPELINE DE INGESTION FARMABARRIO ==="
+echo "Iniciando pipeline de ingestion FarmaBarrio..."
 
 # 1. Ingestión Relacional desde PostgreSQL hacia HDFS Raw Zone (Sqoop / Spark)
 echo "[1/4] Ingestando transacciones retail desde PostgreSQL..."
@@ -24,4 +24,4 @@ echo "[4/4] Ingestando telemetría de demanda y precios desde Cassandra..."
 hdfs dfs -mkdir -p /farmabarrio/datalake/raw/cassandra/series_tiempo
 hdfs dfs -put -f /opt/data/cassandra_exports/*.csv /farmabarrio/datalake/raw/cassandra/series_tiempo/
 
-echo "=== INGESTION COMPLETADA EXITOSAMENTE ==="
+echo "Ingestion completada exitosamente."

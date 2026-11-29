@@ -1,30 +1,30 @@
--- Procedimientos de respaldo logico y restauracion en PostgreSQL
--- Comandos CLI para pg_dump y pg_restore con verificacion de integridad
+-- Procedimientos de respaldo lógico y restauración en PostgreSQL 18
+-- Comandos CLI para pg_dump y psql con verificación sobre tablas y particiones reales
 
--- 1. Comando de Respaldo Completo ejecutado en PowerShell o CMD (ruta relativa al directorio 4. Backups)
--- pg_dump -U postgres -F c -b -v -f "..\..\4. Backups\farmabarrio_full.backup" farmabarrio_db
+-- 1. Respaldo lógico completo en texto SQL (ubicado en 4. Backups\farmabarrio_postgresql_backup.sql)
+-- pg_dump -U postgres -h localhost -d farmabarrio_db --clean --if-exists -f "..\..\4. Backups\farmabarrio_postgresql_backup.sql"
 
--- 2. Comando de Restauracion en Base de Datos de Contingencia
+-- 2. Respaldo binario comprimido custom para contingencia
+-- pg_dump -U postgres -h localhost -F c -b -v -f "..\..\4. Backups\farmabarrio_pg_custom.backup" farmabarrio_db
+
+-- 3. Restauración en base de datos de contingencia
 -- createdb -U postgres farmabarrio_restored
--- pg_restore -U postgres -d farmabarrio_restored -v "..\..\4. Backups\farmabarrio_full.backup"
+-- psql -U postgres -d farmabarrio_restored -f "..\..\4. Backups\farmabarrio_postgresql_backup.sql"
 
--- 3. Verificacion de consistencia y conteo de filas post-restauracion
-SELECT 'farmacia' AS tabla, COUNT(*) AS total_filas FROM farmacia
-UNION ALL
-SELECT 'categoria', COUNT(*) FROM categoria
-UNION ALL
-SELECT 'laboratorio', COUNT(*) FROM laboratorio
-UNION ALL
-SELECT 'medicamento', COUNT(*) FROM medicamento
-UNION ALL
-SELECT 'inventario', COUNT(*) FROM inventario
-UNION ALL
-SELECT 'movimiento_inventario', COUNT(*) FROM movimiento_inventario
-UNION ALL
-SELECT 'cliente', COUNT(*) FROM cliente
-UNION ALL
-SELECT 'empleado', COUNT(*) FROM empleado
-UNION ALL
-SELECT 'venta', COUNT(*) FROM venta
-UNION ALL
-SELECT 'detalle_venta', COUNT(*) FROM detalle_venta;
+-- 4. Verificación de integridad y conteo real post-restauración (11 tablas base + auditoría + particiones)
+SELECT 'categoria' AS objeto, COUNT(*) AS filas FROM public.categoria
+UNION ALL SELECT 'marca', COUNT(*) FROM public.marca
+UNION ALL SELECT 'laboratorio', COUNT(*) FROM public.laboratorio
+UNION ALL SELECT 'medicamento', COUNT(*) FROM public.medicamento
+UNION ALL SELECT 'farmacia', COUNT(*) FROM public.farmacia
+UNION ALL SELECT 'inventario', COUNT(*) FROM public.inventario
+UNION ALL SELECT 'movimiento_inventario', COUNT(*) FROM public.movimiento_inventario
+UNION ALL SELECT 'cliente', COUNT(*) FROM public.cliente
+UNION ALL SELECT 'empleado', COUNT(*) FROM public.empleado
+UNION ALL SELECT 'venta', COUNT(*) FROM public.venta
+UNION ALL SELECT 'detalle_venta', COUNT(*) FROM public.detalle_venta
+UNION ALL SELECT 'fb_frag.venta_particionada', COUNT(*) FROM fb_frag.venta_particionada
+UNION ALL SELECT 'fb_frag.venta_norte', COUNT(*) FROM fb_frag.venta_norte
+UNION ALL SELECT 'fb_frag.venta_este', COUNT(*) FROM fb_frag.venta_este
+UNION ALL SELECT 'fb_frag.venta_sur', COUNT(*) FROM fb_frag.venta_sur
+UNION ALL SELECT 'fb_frag.venta_otros', COUNT(*) FROM fb_frag.venta_otros;

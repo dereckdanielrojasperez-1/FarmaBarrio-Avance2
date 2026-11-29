@@ -1,6 +1,5 @@
-// Consultas de Agregación Analítica en MongoDB
-// Cada pipeline responde a una necesidad de negocio estratégica con autoría individual explícita
-// Base de datos: farmabarrio_mongo
+// Consultas de Agregación Analítica en MongoDB (farmabarrio_mongo)
+// Cada pipeline responde a una pregunta de negocio real sobre los campos exactos de 2. Tablas.js
 
 use farmabarrio_mongo;
 
@@ -68,38 +67,38 @@ db.ventas_historicas.aggregate([
 ]);
 
 // Autor: Matencio Paucar, Jorge Fabian
-// Pipeline 4: Nivel de Satisfacción y Reputación Promedio de Boticas
+// Pipeline 4: Nivel de Satisfacción y Reputación Promedio de Boticas (campos reales de resenas)
 db.resenas.aggregate([
   { $group: {
       _id: "$farmacia_id",
       calificacion_promedio: { $avg: "$calificacion" },
       total_opiniones: { $sum: 1 },
-      total_votos_utiles: { $sum: "$util_conteo" }
+      compras_verificadas: { $sum: { $cond: [{ $eq: ["$compra_verificada", true] }, 1, 0] } }
   }},
   { $sort: { calificacion_promedio: -1 } },
   { $project: {
       farmacia_id: "$_id",
       _id: 0,
-      calificacion_promedio: { $round: ["$calificacion_promedio", 1] },
+      calificacion_promedio: { $round: ["$calificacion_promedio", 2] },
       total_opiniones: 1,
-      total_votos_utiles: 1
+      compras_verificadas: 1
   }}
 ]);
 
 // Autor: Rojas Pérez, Dereck Daniel
-// Pipeline 5: Detección y Monitoreo de Eventos Críticos de Auditoría y Seguridad
+// Pipeline 5: Monitoreo de Eventos de Seguridad y Bloqueos RBAC en auditoria_eventos
 db.auditoria_eventos.aggregate([
-  { $match: { accion: { $in: ["UPDATE_PRECIO", "RESTORE", "LOGIN_FAILED", "ANULACION"] } } },
+  { $match: { $or: [{ resultado: "DENIED" }, { modulo: { $in: ["SEGURIDAD", "PRECIOS"] } }] } },
   { $group: {
-      _id: { usuario: "$usuario", accion: "$accion", modulo: "$modulo" },
+      _id: { usuario: "$usuario", modulo: "$modulo", resultado: "$resultado" },
       eventos_detectados: { $sum: 1 },
       ultimo_evento: { $max: "$fecha_evento" }
   }},
   { $sort: { eventos_detectados: -1 } },
   { $project: {
       usuario: "$_id.usuario",
-      accion: "$_id.accion",
       modulo: "$_id.modulo",
+      resultado: "$_id.resultado",
       _id: 0,
       eventos_detectados: 1,
       ultimo_evento: 1

@@ -1,5 +1,7 @@
-// RESPALDO LÓGICO INTEGRAL EJECUTABLE - MONGODB (FARMABARRIO)
+// Respaldo Lógico Integral MongoDB - Proyecto FarmaBarrio
+// Base de datos: farmabarrio_mongo | Replica Set: rs0
 
+// Fuente: Inicialización farmabarrio_mongo (3. Scripts\3.3 MongoDB\1. Base_datos.js)
 // INICIALIZACIÓN Y CONFIGURACIÓN DEL ENTORNO NOSQL - MONGODB 7.0+ / 8.0+ / 9.0+
 // PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
 // BASE DE DATOS CANÓNICA: farmabarrio_mongo
@@ -19,12 +21,11 @@ db.logs_marketplace.drop();
 db.setProfilingLevel(1, { slowms: 50 });
 
 // 4. Verificación de Estado de la Base de Datos
-print("==================================================================");
 print("Base de datos farmabarrio_mongo inicializada con éxito.");
 print("Servidor MongoDB: " + db.version());
 print("Perfil de auditoría slowms establecido en 50 ms.");
-print("==================================================================");
 
+// Fuente: Colecciones y Validadores $jsonSchema (3. Scripts\3.3 MongoDB\2. Tablas.js)
 // DEFINICIÓN DE COLECCIONES Y ESQUEMAS FORMALES $jsonSchema - MONGODB
 // PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
 // BASE DE DATOS CANÓNICA: farmabarrio_mongo
@@ -164,6 +165,7 @@ db.createCollection("logs_marketplace", {
 
 print("Las 4 colecciones con validadores $jsonSchema fueron creadas con éxito.");
 
+// Fuente: Índices de Consulta y Unicidad (3. Scripts\3.3 MongoDB\3. Indices.js)
 // DEFINICIÓN DE ÍNDICES EN MONGODB PARA OPTIMIZACIÓN ANALÍTICA Y RESTRICCIONES
 // PROYECTO: FarmaBarrio - Red Colaborativa de Farmacias Independientes
 // BASE DE DATOS CANÓNICA: farmabarrio_mongo
@@ -219,9 +221,9 @@ db.logs_marketplace.createIndex(
 
 print("Todos los índices fueron construidos exitosamente con autoría verificada.");
 
-// Consultas de Agregación Analítica en MongoDB
-// Cada pipeline responde a una necesidad de negocio estratégica con autoría individual explícita
-// Base de datos: farmabarrio_mongo
+// Fuente: Consultas Analíticas de Agregación (5 pipelines) (3. Scripts\3.3 MongoDB\4. Procedure_Functions.js)
+// Consultas de Agregación Analítica en MongoDB (farmabarrio_mongo)
+// Cada pipeline responde a una pregunta de negocio real sobre los campos exactos de 2. Tablas.js
 
 use farmabarrio_mongo;
 
@@ -289,44 +291,90 @@ db.ventas_historicas.aggregate([
 ]);
 
 // Autor: Matencio Paucar, Jorge Fabian
-// Pipeline 4: Nivel de Satisfacción y Reputación Promedio de Boticas
+// Pipeline 4: Nivel de Satisfacción y Reputación Promedio de Boticas (campos reales de resenas)
 db.resenas.aggregate([
   { $group: {
       _id: "$farmacia_id",
       calificacion_promedio: { $avg: "$calificacion" },
       total_opiniones: { $sum: 1 },
-      total_votos_utiles: { $sum: "$util_conteo" }
+      compras_verificadas: { $sum: { $cond: [{ $eq: ["$compra_verificada", true] }, 1, 0] } }
   }},
   { $sort: { calificacion_promedio: -1 } },
   { $project: {
       farmacia_id: "$_id",
       _id: 0,
-      calificacion_promedio: { $round: ["$calificacion_promedio", 1] },
+      calificacion_promedio: { $round: ["$calificacion_promedio", 2] },
       total_opiniones: 1,
-      total_votos_utiles: 1
+      compras_verificadas: 1
   }}
 ]);
 
 // Autor: Rojas Pérez, Dereck Daniel
-// Pipeline 5: Detección y Monitoreo de Eventos Críticos de Auditoría y Seguridad
+// Pipeline 5: Monitoreo de Eventos de Seguridad y Bloqueos RBAC en auditoria_eventos
 db.auditoria_eventos.aggregate([
-  { $match: { accion: { $in: ["UPDATE_PRECIO", "RESTORE", "LOGIN_FAILED", "ANULACION"] } } },
+  { $match: { $or: [{ resultado: "DENIED" }, { modulo: { $in: ["SEGURIDAD", "PRECIOS"] } }] } },
   { $group: {
-      _id: { usuario: "$usuario", accion: "$accion", modulo: "$modulo" },
+      _id: { usuario: "$usuario", modulo: "$modulo", resultado: "$resultado" },
       eventos_detectados: { $sum: 1 },
       ultimo_evento: { $max: "$fecha_evento" }
   }},
   { $sort: { eventos_detectados: -1 } },
   { $project: {
       usuario: "$_id.usuario",
-      accion: "$_id.accion",
       modulo: "$_id.modulo",
+      resultado: "$_id.resultado",
       _id: 0,
       eventos_detectados: 1,
       ultimo_evento: 1
   }}
 ]);
 
+// Fuente: Roles y Usuarios de Mínimo Privilegio (3. Scripts\3.3 MongoDB\5. Usuario.js)
+// Administración de Usuarios y Principio de Mínimo Privilegio en MongoDB
+// Autenticación en base admin | Privilegios acotados a farmabarrio_mongo
+
+use admin;
+
+// 1. Rol y Usuario DBA / Administrador General
+db.createUser({
+  user: "admin_farma",
+  pwd: "FarmaAdmin2026#Secure",
+  roles: [
+    { role: "dbAdmin", db: "farmabarrio_mongo" },
+    { role: "readWrite", db: "farmabarrio_mongo" },
+    { role: "userAdmin", db: "farmabarrio_mongo" }
+  ]
+});
+
+// 2. Usuario de Respaldo y Restauración Automatizada
+db.createUser({
+  user: "respaldo_farma",
+  pwd: "BackupMongo2026#Secure",
+  roles: [
+    { role: "backup", db: "admin" },
+    { role: "restore", db: "admin" }
+  ]
+});
+
+// 3. Usuario de Solo Lectura para Reportería y Analítica (BI)
+db.createUser({
+  user: "consulta_farma",
+  pwd: "ReadOnlyFarma2026#Secure",
+  roles: [
+    { role: "read", db: "farmabarrio_mongo" }
+  ]
+});
+
+// 4. Usuario Operativo para Backend Transaccional (CRUD)
+db.createUser({
+  user: "operacion_farma",
+  pwd: "AppOperacion2026#Secure",
+  roles: [
+    { role: "readWrite", db: "farmabarrio_mongo" }
+  ]
+});
+
+// Fuente: Poblado de Documentos (800 documentos) (3. Scripts\3.3 MongoDB\6. Data.js)
 // CARGA MASIVA OFICIAL DE DATOS NOSQL - MONGODB 7.0+ / 8.0+ / 9.0+
 // TOTAL REGISTROS: 500 Documentos en ventas_historicas (100 por participante)
 // + 100 resenas, + 100 auditoria_eventos, + 100 logs_marketplace = 800 Documentos
@@ -12371,47 +12419,3 @@ print('Total ventas_historicas: ' + db.ventas_historicas.countDocuments());
 print('Total resenas: ' + db.resenas.countDocuments());
 print('Total auditoria_eventos: ' + db.auditoria_eventos.countDocuments());
 print('Total logs_marketplace: ' + db.logs_marketplace.countDocuments());
-
-// Administración de Usuarios y Principio de Mínimo Privilegio en MongoDB
-// Autenticación en base admin | Privilegios acotados a farmabarrio_mongo
-
-use admin;
-
-// 1. Rol y Usuario DBA / Administrador General
-db.createUser({
-  user: "admin_farma",
-  pwd: "FarmaAdmin2026#Secure",
-  roles: [
-    { role: "dbAdmin", db: "farmabarrio_mongo" },
-    { role: "readWrite", db: "farmabarrio_mongo" },
-    { role: "userAdmin", db: "farmabarrio_mongo" }
-  ]
-});
-
-// 2. Usuario de Respaldo y Restauración Automatizada
-db.createUser({
-  user: "respaldo_farma",
-  pwd: "BackupMongo2026#Secure",
-  roles: [
-    { role: "backup", db: "admin" },
-    { role: "restore", db: "admin" }
-  ]
-});
-
-// 3. Usuario de Solo Lectura para Reportería y Analítica (BI)
-db.createUser({
-  user: "consulta_farma",
-  pwd: "ReadOnlyFarma2026#Secure",
-  roles: [
-    { role: "read", db: "farmabarrio_mongo" }
-  ]
-});
-
-// 4. Usuario Operativo para Backend Transaccional (CRUD)
-db.createUser({
-  user: "operacion_farma",
-  pwd: "AppOperacion2026#Secure",
-  roles: [
-    { role: "readWrite", db: "farmabarrio_mongo" }
-  ]
-});
